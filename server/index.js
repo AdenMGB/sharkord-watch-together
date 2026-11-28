@@ -1,8 +1,10 @@
 const SESSION_PREFIX = 'watch-session:';
 const BOARD_PREFIX = 'watch-board:';
+const ACTIVITY_PREFIX = 'watch-activity:';
 
 const sessionKey = (channelId) => `${SESSION_PREFIX}${channelId}`;
 const boardKey = (channelId) => `${BOARD_PREFIX}${channelId}`;
+const activityKey = (channelId) => `${ACTIVITY_PREFIX}${channelId}`;
 
 const parseYouTubeId = (url) => {
   try {
@@ -33,14 +35,74 @@ const defaultSession = () => ({
   atSeconds: 0
 });
 
+const defaultActivity = () => ({
+  mode: null,
+  updatedAt: Date.now(),
+  updatedBy: null
+});
+
+const broadcastActivity = (ctx, channelId, activity) => {
+  ctx.push.toVoiceChannel(channelId, { type: 'activity-layout', activity });
+};
+
 const onLoad = async (ctx) => {
-  ctx.ui.enable({
-    voice_controls: 'JOIN_VOICE_CHANNELS'
-  });
+  // No slot permission gates — members only need USE_PLUGINS (grant in server settings).
+  ctx.ui.enable({});
 
   ctx.events.on('user:left_voice', async ({ channelId }) => {
     await ctx.storage.delete(sessionKey(channelId));
     await ctx.storage.delete(boardKey(channelId));
+    await ctx.storage.delete(activityKey(channelId));
+  });
+
+  ctx.actions.register({
+    name: 'get-activity',
+    description: 'Read which activity tile is shown in a voice channel',
+    async executes(_invoker, payload) {
+      const channelId = payload?.channelId;
+
+      if (typeof channelId !== 'number') {
+        throw new Error('channelId is required');
+      }
+
+      const activity =
+        (await ctx.storage.get(activityKey(channelId))) ?? defaultActivity();
+
+      return { activity };
+    }
+  });
+
+  ctx.actions.register({
+    name: 'set-activity-mode',
+    description: 'Show or hide the shared activity tile for a voice channel',
+    requires: 'JOIN_VOICE_CHANNELS',
+    async executes(invoker, payload) {
+      const channelId = payload?.channelId ?? invoker.currentVoiceChannelId;
+      const mode = payload?.mode ?? null;
+
+      if (typeof channelId !== 'number') {
+        throw new Error('Join a voice channel first');
+      }
+
+      const allowed = new Set(['watch', 'whiteboard', 'dice', null]);
+      const nextMode = allowed.has(mode) ? mode : null;
+
+      const activity = {
+        mode: nextMode,
+        updatedAt: Date.now(),
+        updatedBy: invoker.userId
+      };
+
+      if (nextMode === null) {
+        await ctx.storage.delete(activityKey(channelId));
+      } else {
+        await ctx.storage.set(activityKey(channelId), activity);
+      }
+
+      broadcastActivity(ctx, channelId, activity);
+
+      return { activity };
+    }
   });
 
   ctx.actions.register({
@@ -86,10 +148,18 @@ const onLoad = async (ctx) => {
         atSeconds: 0
       };
 
-      await ctx.storage.set(sessionKey(channelId), session);
-      ctx.push.toVoiceChannel(channelId, { type: 'watch-sync', session });
+      const activity = {
+        mode: 'watch',
+        updatedAt: Date.now(),
+        updatedBy: invoker.userId
+      };
 
-      return { session };
+      await ctx.storage.set(sessionKey(channelId), session);
+      await ctx.storage.set(activityKey(channelId), activity);
+      ctx.push.toVoiceChannel(channelId, { type: 'watch-sync', session });
+      broadcastActivity(ctx, channelId, activity);
+
+      return { session, activity };
     }
   });
 
@@ -168,6 +238,22 @@ const onLoad = async (ctx) => {
         }
       ].slice(-500);
 
+      const activity =
+        (await ctx.storage.get(activityKey(channelId))) ??
+        ({
+          mode: 'whiteboard',
+          updatedAt: Date.now(),
+          updatedBy: invoker.userId
+        });
+
+      if (activity.mode !== 'whiteboard') {
+        activity.mode = 'whiteboard';
+        activity.updatedAt = Date.now();
+        activity.updatedBy = invoker.userId;
+        await ctx.storage.set(activityKey(channelId), activity);
+        broadcastActivity(ctx, channelId, activity);
+      }
+
       await ctx.storage.set(boardKey(channelId), next);
       ctx.push.toVoiceChannel(channelId, {
         type: 'board-update',
@@ -222,6 +308,14 @@ const onLoad = async (ctx) => {
         userId: invoker.userId
       };
 
+      const activity = {
+        mode: 'dice',
+        updatedAt: Date.now(),
+        updatedBy: invoker.userId
+      };
+
+      await ctx.storage.set(activityKey(channelId), activity);
+      broadcastActivity(ctx, channelId, activity);
       ctx.push.toVoiceChannel(channelId, { type: 'dice-roll', result });
 
       return result;
