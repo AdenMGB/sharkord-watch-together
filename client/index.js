@@ -1,7 +1,15 @@
 const PLUGIN_ID = 'sharkord-watch-together';
 const React = window.__SHARKORD_REACT__;
 const ReactDOM = window.__SHARKORD_REACT_DOM__;
-const { actions, hooks } = window.__SHARKORD_STORE__;
+const store = window.__SHARKORD_STORE__;
+const { actions, hooks } = store;
+
+const usePluginState = (selector) =>
+  React.useSyncExternalStore(
+    store.subscribe,
+    () => selector(store.getState()),
+    () => selector(store.getState())
+  );
 
 const TAB_WATCH = 'watch';
 const TAB_WHITEBOARD = 'whiteboard';
@@ -24,9 +32,7 @@ const extractVideoId = (url) => {
 };
 
 const useVoiceStageMount = (channelId, activeTab) => {
-  const selectedChannelId = hooks.useStoreSelector(
-    (state) => state.selectedChannelId
-  );
+  const selectedChannelId = usePluginState((state) => state.selectedChannelId);
   const [mount, setMount] = React.useState(null);
 
   const shouldShow =
