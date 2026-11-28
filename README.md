@@ -5,8 +5,8 @@ Watch parties and light activities for [Sharkord](https://github.com/Sharkord/sh
 ## Features
 
 - Shared YouTube watch session with sync via plugin push (best effort).
-- Voice channel whiteboard page.
-- Dice rolls and sidebar activity pages.
+- Whiteboard and dice, embedded in the voice call view (not sidebar pages).
+- **Watch**, **Board**, and **Dice** buttons in the voice control strip while you are in a call.
 
 ## Install
 
