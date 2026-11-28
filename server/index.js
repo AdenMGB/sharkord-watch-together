@@ -35,7 +35,6 @@ const defaultSession = () => ({
 
 const onLoad = async (ctx) => {
   ctx.ui.enable({
-    full_screen: 'USE_PLUGINS',
     voice_controls: 'JOIN_VOICE_CHANNELS'
   });
 

@@ -1,6 +1,13 @@
 const PLUGIN_ID = 'sharkord-watch-together';
 const React = window.__SHARKORD_REACT__;
+const ReactDOM = window.__SHARKORD_REACT_DOM__;
 const { actions, hooks } = window.__SHARKORD_STORE__;
+
+const TAB_WATCH = 'watch';
+const TAB_WHITEBOARD = 'whiteboard';
+const TAB_DICE = 'dice';
+
+const VOICE_STAGE_SELECTOR = '[class*="group/voice-stage"]';
 
 const extractVideoId = (url) => {
   try {
@@ -16,12 +23,45 @@ const extractVideoId = (url) => {
   }
 };
 
-const WatchPanel = ({ channelId }) => {
+const useVoiceStageMount = (channelId, activeTab) => {
+  const selectedChannelId = hooks.useStoreSelector(
+    (state) => state.selectedChannelId
+  );
+  const [mount, setMount] = React.useState(null);
+
+  const shouldShow =
+    activeTab !== null &&
+    typeof channelId === 'number' &&
+    selectedChannelId === channelId;
+
+  React.useEffect(() => {
+    if (!shouldShow) {
+      setMount(null);
+      return;
+    }
+
+    const pickTarget = () =>
+      document.querySelector(VOICE_STAGE_SELECTOR) ??
+      document.querySelector('main');
+
+    setMount(pickTarget());
+
+    const timer = window.setInterval(() => {
+      const next = pickTarget();
+      setMount((prev) => (prev === next ? prev : next));
+    }, 500);
+
+    return () => window.clearInterval(timer);
+  }, [shouldShow, channelId, selectedChannelId, activeTab]);
+
+  return { shouldShow, mount };
+};
+
+const WatchPanel = ({ channelId, compact }) => {
   const [url, setUrl] = React.useState('');
   const [session, setSession] = React.useState(null);
   const [error, setError] = React.useState(null);
   const [pending, setPending] = React.useState(false);
-  const iframeRef = React.useRef(null);
 
   const loadSession = React.useCallback(async () => {
     if (!channelId) return;
@@ -100,12 +140,20 @@ const WatchPanel = ({ channelId }) => {
     ? `https://www.youtube-nocookie.com/embed/${session.videoId}?enablejsapi=0&rel=0`
     : null;
 
+  const videoClass = compact
+    ? 'relative aspect-video w-full overflow-hidden rounded-lg bg-black max-h-[min(50vh,420px)]'
+    : 'relative aspect-video w-full flex-1 min-h-0 overflow-hidden rounded-lg bg-black';
+
   return React.createElement(
     'div',
-    { className: 'flex flex-col gap-3 p-3 w-full max-w-2xl' },
+    {
+      className: compact
+        ? 'flex flex-col gap-3 w-full'
+        : 'flex flex-col gap-3 w-full h-full min-h-0'
+    },
     React.createElement(
       'div',
-      { className: 'flex gap-2' },
+      { className: 'flex gap-2 shrink-0' },
       React.createElement('input', {
         className:
           'flex-1 rounded-md border border-border bg-background px-3 py-2 text-sm',
@@ -125,52 +173,48 @@ const WatchPanel = ({ channelId }) => {
         'Set video'
       )
     ),
-  session?.videoId
-    ? React.createElement(
-        'div',
-        { className: 'flex flex-col gap-2' },
-        React.createElement(
+    session?.videoId
+      ? React.createElement(
           'div',
-          {
-            className:
-              'relative aspect-video w-full overflow-hidden rounded-lg bg-black',
-            ref: iframeRef
-          },
-          embedSrc
-            ? React.createElement('iframe', {
-                title: 'Watch together',
-                className: 'h-full w-full',
-                src: embedSrc,
-                allow:
-                  'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture',
-                allowFullScreen: true
-              })
-            : null
-        ),
-        React.createElement(
-          'div',
-          { className: 'flex gap-2' },
+          { className: 'flex flex-col gap-2 min-h-0 flex-1' },
           React.createElement(
-            'button',
-            {
-              type: 'button',
-              className: 'rounded-md border border-border px-3 py-1 text-sm',
-              onClick: handlePlayPause
-            },
-            session.playing ? 'Pause (broadcast)' : 'Play (broadcast)'
+            'div',
+            { className: videoClass },
+            embedSrc
+              ? React.createElement('iframe', {
+                  title: 'Watch together',
+                  className: 'h-full w-full',
+                  src: embedSrc,
+                  allow:
+                    'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture',
+                  allowFullScreen: true
+                })
+              : null
           ),
           React.createElement(
-            'span',
-            { className: 'text-xs text-muted-foreground self-center' },
-            'Playback sync is best-effort: everyone should press play on the embed when the host starts.'
+            'div',
+            { className: 'flex gap-2 shrink-0' },
+            React.createElement(
+              'button',
+              {
+                type: 'button',
+                className: 'rounded-md border border-border px-3 py-1 text-sm',
+                onClick: handlePlayPause
+              },
+              session.playing ? 'Pause (broadcast)' : 'Play (broadcast)'
+            ),
+            React.createElement(
+              'span',
+              { className: 'text-xs text-muted-foreground self-center' },
+              'Playback sync is best-effort.'
+            )
           )
         )
-      )
-    : React.createElement(
-        'p',
-        { className: 'text-sm text-muted-foreground' },
-        'No video selected for this voice channel.'
-      ),
+      : React.createElement(
+          'p',
+          { className: 'text-sm text-muted-foreground' },
+          'No video selected for this voice channel.'
+        ),
     error
       ? React.createElement(
           'p',
@@ -180,9 +224,6 @@ const WatchPanel = ({ channelId }) => {
       : null
   );
 };
-
-const VoiceWatchControls = ({ channelId }) =>
-  React.createElement(WatchPanel, { channelId });
 
 const drawStrokes = (canvas, strokes) => {
   const context = canvas.getContext('2d');
@@ -209,7 +250,7 @@ const drawStrokes = (canvas, strokes) => {
   }
 };
 
-const WhiteboardPanel = ({ channelId }) => {
+const WhiteboardPanel = ({ channelId, embedded }) => {
   const canvasRef = React.useRef(null);
   const drawingRef = React.useRef(false);
   const pointsRef = React.useRef([]);
@@ -234,9 +275,18 @@ const WhiteboardPanel = ({ channelId }) => {
 
     if (!canvas) return;
 
-    canvas.width = canvas.clientWidth;
-    canvas.height = canvas.clientHeight;
-    drawStrokes(canvas, strokes);
+    const resize = () => {
+      canvas.width = canvas.clientWidth;
+      canvas.height = canvas.clientHeight;
+      drawStrokes(canvas, strokes);
+    };
+
+    resize();
+
+    const observer = new ResizeObserver(resize);
+    observer.observe(canvas);
+
+    return () => observer.disconnect();
   }, [strokes]);
 
   hooks.usePush((data) => {
@@ -304,14 +354,18 @@ const WhiteboardPanel = ({ channelId }) => {
     );
   }
 
+  const canvasClass = embedded
+    ? 'flex-1 w-full min-h-[200px] rounded-lg bg-black touch-none'
+    : 'h-96 w-full rounded-lg bg-black touch-none';
+
   return React.createElement(
     'div',
-    { className: 'flex flex-col gap-2 p-3 w-full h-full' },
+    { className: 'flex flex-col gap-2 w-full h-full min-h-0' },
     React.createElement(
       'button',
       {
         type: 'button',
-        className: 'self-start rounded-md border border-border px-3 py-1 text-sm',
+        className: 'self-start rounded-md border border-border px-3 py-1 text-sm shrink-0',
         onClick: () =>
           actions.executePluginAction(PLUGIN_ID, 'clear-board', { channelId })
       },
@@ -319,28 +373,13 @@ const WhiteboardPanel = ({ channelId }) => {
     ),
     React.createElement('canvas', {
       ref: canvasRef,
-      className: 'h-96 w-full rounded-lg bg-black touch-none',
+      className: canvasClass,
       onPointerDown,
       onPointerMove,
       onPointerUp,
       onPointerLeave: onPointerUp
     })
   );
-};
-
-const WatchPage = () => {
-  const store = window.__SHARKORD_STORE__;
-  const [voiceChannelId, setVoiceChannelId] = React.useState(
-    () => store.getState().currentVoiceChannelId
-  );
-
-  React.useEffect(() => {
-    return store.subscribe(() => {
-      setVoiceChannelId(store.getState().currentVoiceChannelId);
-    });
-  }, []);
-
-  return React.createElement(WatchPanel, { channelId: voiceChannelId });
 };
 
 const DicePanel = ({ channelId }) => {
@@ -381,7 +420,7 @@ const DicePanel = ({ channelId }) => {
 
   return React.createElement(
     'div',
-    { className: 'flex flex-col gap-3 p-3' },
+    { className: 'flex flex-col gap-3 p-1' },
     React.createElement(
       'div',
       { className: 'flex flex-wrap gap-2' },
@@ -419,54 +458,132 @@ const DicePanel = ({ channelId }) => {
   );
 };
 
-const DicePage = () => {
-  const store = window.__SHARKORD_STORE__;
-  const [voiceChannelId, setVoiceChannelId] = React.useState(
-    () => store.getState().currentVoiceChannelId
-  );
+const tabButtonClass = (active) =>
+  [
+    'rounded-md px-3 py-1.5 text-sm transition-colors duration-200',
+    active
+      ? 'bg-primary text-primary-foreground'
+      : 'text-muted-foreground hover:text-foreground hover:bg-secondary'
+  ].join(' ');
 
-  React.useEffect(() => {
-    return store.subscribe(() => {
-      setVoiceChannelId(store.getState().currentVoiceChannelId);
-    });
-  }, []);
+const ActivitiesOverlay = ({ channelId, activeTab, onClose }) => {
+  let body = null;
 
-  return React.createElement(DicePanel, { channelId: voiceChannelId });
-};
-
-const WhiteboardPage = () => {
-  const store = window.__SHARKORD_STORE__;
-  const [voiceChannelId, setVoiceChannelId] = React.useState(
-    () => store.getState().currentVoiceChannelId
-  );
-
-  React.useEffect(() => {
-    return store.subscribe(() => {
-      setVoiceChannelId(store.getState().currentVoiceChannelId);
-    });
-  }, []);
-
-  return React.createElement(WhiteboardPanel, { channelId: voiceChannelId });
-};
-
-export const pages = [
-  {
-    id: 'watch',
-    label: 'Watch Together',
-    component: WatchPage
-  },
-  {
-    id: 'whiteboard',
-    label: 'Whiteboard',
-    component: WhiteboardPage
-  },
-  {
-    id: 'dice',
-    label: 'Dice',
-    component: DicePage
+  if (activeTab === TAB_WATCH) {
+    body = React.createElement(WatchPanel, { channelId, compact: false });
+  } else if (activeTab === TAB_WHITEBOARD) {
+    body = React.createElement(WhiteboardPanel, { channelId, embedded: true });
+  } else if (activeTab === TAB_DICE) {
+    body = React.createElement(DicePanel, { channelId });
   }
-];
+
+  return React.createElement(
+    'div',
+    {
+      className:
+        'absolute inset-3 z-50 flex flex-col gap-3 rounded-xl border border-border bg-background/95 p-4 shadow-2xl backdrop-blur-md pointer-events-auto'
+    },
+    React.createElement(
+      'div',
+      { className: 'flex items-center justify-between gap-2 shrink-0' },
+      React.createElement(
+        'div',
+        { className: 'flex flex-wrap gap-1' },
+        React.createElement(
+          'span',
+          { className: 'text-sm font-medium text-foreground mr-2 self-center' },
+          'Activities'
+        )
+      ),
+      React.createElement(
+        'button',
+        {
+          type: 'button',
+          className:
+            'rounded-md border border-border px-2 py-1 text-xs text-muted-foreground hover:text-foreground',
+          onClick: onClose,
+          'aria-label': 'Close activities'
+        },
+        'Close'
+      )
+    ),
+    React.createElement(
+      'div',
+      { className: 'flex-1 min-h-0 overflow-auto' },
+      body
+    )
+  );
+};
+
+const VoiceActivities = ({ channelId }) => {
+  const [activeTab, setActiveTab] = React.useState(null);
+  const { shouldShow, mount } = useVoiceStageMount(channelId, activeTab);
+
+  const toggleTab = (tab) => {
+    setActiveTab((current) => (current === tab ? null : tab));
+  };
+
+  const toolbarButtonClass = (tab) =>
+    [
+      'h-8 min-w-8 rounded-md px-2 text-xs font-medium transition-all duration-200',
+      activeTab === tab
+        ? 'bg-violet-500/25 text-violet-300'
+        : 'bg-secondary text-muted-foreground hover:text-foreground hover:bg-secondary/80'
+    ].join(' ');
+
+  const portal =
+    shouldShow && mount && ReactDOM?.createPortal
+      ? ReactDOM.createPortal(
+          React.createElement(ActivitiesOverlay, {
+            channelId,
+            activeTab,
+            onClose: () => setActiveTab(null)
+          }),
+          mount
+        )
+      : null;
+
+  return React.createElement(
+    React.Fragment,
+    null,
+    React.createElement(
+      'div',
+      { className: 'flex items-center gap-0.5 mr-1', title: 'Voice activities' },
+      React.createElement(
+        'button',
+        {
+          type: 'button',
+          className: toolbarButtonClass(TAB_WATCH),
+          onClick: () => toggleTab(TAB_WATCH),
+          title: 'Watch Together'
+        },
+        'Watch'
+      ),
+      React.createElement(
+        'button',
+        {
+          type: 'button',
+          className: toolbarButtonClass(TAB_WHITEBOARD),
+          onClick: () => toggleTab(TAB_WHITEBOARD),
+          title: 'Whiteboard'
+        },
+        'Board'
+      ),
+      React.createElement(
+        'button',
+        {
+          type: 'button',
+          className: toolbarButtonClass(TAB_DICE),
+          onClick: () => toggleTab(TAB_DICE),
+          title: 'Dice'
+        },
+        'Dice'
+      )
+    ),
+    portal
+  );
+};
 
 export const components = {
-  voice_controls: [VoiceWatchControls]
+  voice_controls: [VoiceActivities]
 };
