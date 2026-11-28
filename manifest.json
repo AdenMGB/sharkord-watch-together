@@ -1,0 +1,10 @@
+{
+  "id": "sharkord-watch-together",
+  "name": "Watch Together",
+  "version": "1.0.0",
+  "sdkVersion": 2,
+  "author": "AdenMGB",
+  "description": "YouTube watch parties, a shared whiteboard, and simple voice games.",
+  "homepage": "https://github.com/AdenMGB/sharkord-watch-together",
+  "logo": "https://raw.githubusercontent.com/AdenMGB/sharkord-watch-together/main/assets/logo.webp"
+}
